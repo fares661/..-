@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FF Team Finder</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+    background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+    color: #e0e0e0;
+    min-height: 100vh;
+    direction: rtl;
+  }
+  #app {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 16px;
+    min-height: 100vh;
+  }
+  .screen { display: none; }
+  .screen.active { display: block; animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  h1 { font-size: 1.8rem; text-align: center; margin-bottom: 8px; }
+  h2 { font-size: 1.15rem; margin: 16px 0 12px; color: #ffb74d; }
+  h3 { font-size: 1.1rem; }
+
+  .card {
+    background: rgba(255,255,255,0.06);
+    border-radius: 16px;
+    padding: 24px;
+    margin-top: 60px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .card p { text-align: center; color: #aaa; margin-bottom: 16px; font-size: 0.95rem; }
+
+  input[type="text"] {
+    width: 100%;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(0,0,0,0.3);
+    color: #fff;
+    font-size: 1rem;
+    outline: none;
+    transition: border 0.2s;
+    font-family: inherit;
+  }
+  input[type="text"]:focus { border-color: #ff9800; }
+
+  button { cursor: pointer; border: none; font-family: inherit; font-size: 1rem; transition: all 0.2s; }
+
+  #btn-login {
+    width: 100%;
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #ff9800, #f57c00);
+    color: #fff;
+    font-weight: bold;
+    font-size: 1.05rem;
+  }
+  #btn-login:active { transform: scale(0.98); }
+
+  .error { color: #ff5252; text-align: center; margin-top: 12px; font-size: 0.9rem; min-height: 20px; }
+
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 4px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    margin-bottom: 16px;
+    gap: 8px;
+  }
+  .header b { color: #ffb74d; }
+  .link-btn {
+    background: transparent;
+    color: #ff9800;
+    font-size: 0.9rem;
+    padding: 6px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .link-btn:active { background: rgba(255,152,0,0.15); }
+
+  .mode-buttons { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+  .mode-btn {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 24px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.07);
+    color: #fff;
+    font-size: 1.15rem;
+    font-weight: 600;
+    border: 1px solid rgba(255,255,255,0.1);
+    text-align: right;
+  }
+  .mode-btn:active { transform: scale(0.98); background: rgba(255,255,255,0.12); }
+  .mode-icon { font-size: 2rem; }
+
+  .players-list { display: flex; flex-direction: column; gap: 10px; }
+  .player-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.08);
+    gap: 8px;
+  }
+  .player-id { font-weight: 600; font-size: 1rem; }
+  .player-status { font-size: 0.78rem; color: #888; margin-top: 2px; }
+  .player-row .btn-sm {
+    padding: 8px 16px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #ff9800, #f57c00);
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.88rem;
+    white-space: nowrap;
+  }
+  .player-row .btn-sm:active { transform: scale(0.96); }
+  .player-row .btn-sm:disabled {
+    background: rgba(255,255,255,0.1);
+    color: #888;
+    cursor: default;
+    transform: none;
+  }
+
+  .requests-panel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .request-card {
+    background: linear-gradient(135deg, rgba(255,152,0,0.15), rgba(245,124,0,0.1));
+    border: 1px solid rgba(255,152,0,0.3);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .request-card .req-text { font-size: 0.95rem; }
+  .request-card .req-actions { display: flex; gap: 10px; }
+  .request-card .btn-accept {
+    flex: 1; padding: 10px; border-radius: 10px;
+    background: #4caf50; color: #fff; font-weight: 600;
+  }
+  .request-card .btn-reject {
+    flex: 1; padding: 10px; border-radius: 10px;
+    background: rgba(255,255,255,0.1); color: #ddd; font-weight: 600;
+  }
+  .request-card button:disabled { opacity: 0.5; cursor: default; }
+
+  .team-members { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .member-chip {
+    background: rgba(255,152,0,0.15);
+    border: 1px solid rgba(255,152,0,0.3);
+    padding: 8px 14px;
+    border-radius: 20px;
+    font-size: 0.9rem;
+  }
+
+  #btn-add-players {
+    width: 100%;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(76,175,80,0.2);
+    border: 1px solid rgba(76,175,80,0.4);
+    color: #81c784;
+    font-weight: 600;
+    margin-bottom: 20px;
+  }
+  #btn-add-players:active { background: rgba(76,175,80,0.3); }
+
+  .chat-box {
+    background: rgba(0,0,0,0.25);
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+  .messages {
+    height: 320px;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .messages::-webkit-scrollbar { width: 6px; }
+  .messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+  .message {
+    max-width: 80%;
+    padding: 8px 12px;
+    border-radius: 12px;
+    font-size: 0.92rem;
+    word-break: break-word;
+    line-height: 1.4;
+  }
+  .message.mine { align-self: flex-start; background: linear-gradient(135deg, #ff9800, #f57c00); color: #fff; }
+  .message.theirs { align-self: flex-end; background: rgba(255,255,255,0.1); color: #e0e0e0; }
+  .msg-from { display: block; font-size: 0.72rem; opacity: 0.75; margin-bottom: 2px; font-weight: 600; }
+  .chat-input { display: flex; gap: 8px; padding: 10px; border-top: 1px solid rgba(255,255,255,0.08); }
+  .chat-input input { flex: 1; padding: 10px 14px; border-radius: 10px; }
+  #btn-send {
+    padding: 10px 18px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #ff9800, #f57c00);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 100;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .modal.open { display: flex; }
+  .modal-content {
+    background: #1a1a2e;
+    width: 100%;
+    max-width: 480px;
+    max-height: 85vh;
+    border-radius: 20px 20px 0 0;
+    padding: 20px;
+    overflow-y: auto;
+    animation: slideUp 0.25s ease;
+    border-top: 1px solid rgba(255,255,255,0.1);
+  }
+  @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+
+  .empty-state { text-align: center; color: #666; padding: 32px 0; font-size: 0.95rem; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- شاشة تسجيل الدخول -->
+  <section id="screen-login" class="screen active">
+    <div class="card">
+      <h1>🔥 FF Team Finder</h1>
+      <p>أدخل الـ ID الخاص بك في Free Fire</p>
+      <input id="ff-id-input" type="text" inputmode="numeric" placeholder="مثال: 123456789" maxlength="20" autocomplete="off">
+      <button id="btn-login">دخول</button>
+      <p id="login-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- شاشة اختيار نوع اللعب -->
+  <section id="screen-mode" class="screen">
+    <div class="header">
+      <span>مرحباً <b id="my-ff-id-mode"></b></span>
+      <button id="btn-logout-mode" class="link-btn">تسجيل الخروج</button>
+    </div>
+    <div id="requests-mode" class="requests-panel"></div>
+    <h2>اختر نوع اللعب</h2>
+    <div class="mode-buttons">
+      <button data-mode="BR" class="mode-btn">
+        <span class="mode-icon">👑</span>
+        <span>Battle Royale</span>
+      </button>
+      <button data-mode="CS" class="mode-btn">
+        <span class="mode-icon">⚔️</span>
+        <span>Clash Squad</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- شاشة قائمة اللاعبين -->
+  <section id="screen-players" class="screen">
+    <div class="header">
+      <span>الوضع: <b id="current-mode-label"></b></span>
+      <button id="btn-back-mode" class="link-btn">تغيير الوضع</button>
+    </div>
+    <div id="requests-players" class="requests-panel"></div>
+    <h2>اللاعبون المتاحون</h2>
+    <div id="players-list" class="players-list"></div>
+  </section>
+
+  <!-- شاشة الفريق -->
+  <section id="screen-team" class="screen">
+    <div class="header">
+      <span>فريقك 👥</span>
+      <button id="btn-logout-team" class="link-btn">تسجيل الخروج</button>
+    </div>
+    <div id="team-members" class="team-members"></div>
+    <button id="btn-add-players">➕ إضافة لاعبين</button>
+    <div class="chat-box">
+      <div id="messages" class="messages"></div>
+      <div class="chat-input">
+        <input id="message-input" type="text" placeholder="اكتب رسالة..." autocomplete="off">
+        <button id="btn-send">إرسال</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<!-- نافذة إضافة لاعبين -->
+<div id="modal-add-players" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3>إضافة لاعبين للفريق</h3>
+      <button id="btn-close-modal" class="link-btn">✕</button>
+    </div>
+    <div id="modal-players-list" class="players-list"></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+  getDatabase, ref, set, get, push, update, onValue, off, runTransaction
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+/* ================= Firebase Config ================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyDx-klJiA6UWYLxOkjt8WT43Ov6pYuTb8M",
+  authDomain: "education-ff3f1.firebaseapp.com",
+  // ⚠️ تأكد من هذا الرابط من Firebase Console (Realtime Database)
+  databaseURL: "https://education-ff3f1-default-rtdb.firebaseio.com",
+  projectId: "education-ff3f1",
+  storageBucket: "education-ff3f1.firebasestorage.app",
+  messagingSenderId: "933135502252",
+  appId: "1:933135502252:web:38aaf32ab7345838fd0809",
+  measurementId: "G-PKC0LYQKEP"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+/* ================= State ================= */
+const state = {
+  ffId: null,
+  mode: null,       // الوضع المختار أو وضع الفريق
+  teamId: null
+};
+
+let playersCache = {};
+let sentRequestsCache = {};
+let incomingRequestsCache = {};
+
+let playersListenerRef = null;
+let sentRequestsListenerRef = null;
+let incomingRequestsListenerRef = null;
+let myPlayerListenerRef = null;
+let teamListenerRef = null;
+let messagesListenerRef = null;
+
+/* ================= Helpers ================= */
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+
+/* ================= Login ================= */
+$('btn-login').addEventListener('click', handleLogin);
+$('ff-id-input').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+
+async function handleLogin() {
+  const input = $('ff-id-input');
+  const ffId = input.value.trim();
+  $('login-error').textContent = '';
+
+  if (!ffId) { $('login-error').textContent = 'الرجاء إدخال الـ ID'; return; }
+  if (!/^[a-zA-Z0-9]{4,20}$/.test(ffId)) {
+    $('login-error').textContent = 'ID غير صحيح (4-20 حرف/رقم فقط)';
+    return;
+  }
+
+  try {
+    const playerRef = ref(db, `players/${ffId}`);
+    const snap = await get(playerRef);
+
+    if (!snap.exists()) {
+      await set(playerRef, { ffId, createdAt: Date.now() });
+    }
+
+    state.ffId = ffId;
+    localStorage.setItem('ffId', ffId);
+
+    // إذا كان اللاعب في فريق، تحقق من وجود الفريق
+    const playerSnap = await get(playerRef);
+    const player = playerSnap.val();
+
+    setupPlayersListener();
+    setupPlayerListener();
+    setupIncomingRequestsListener();
+    setupSentRequestsListener();
+
+    if (player.teamId) {
+      const teamSnap = await get(ref(db, `teams/${player.teamId}`));
+      if (teamSnap.exists() && teamSnap.val().members && teamSnap.val().members[ffId]) {
+        state.teamId = player.teamId;
+        state.mode = teamSnap.val().mode;
+        showScreen('screen-team');
+        loadTeam();
+        return;
+      } else {
+        // الفريق غير موجود -> نظّف
+        await update(playerRef, { teamId: null });
+      }
+    }
+
+    // غير موجود في فريق -> شاشة اختيار الوضع
+    $('my-ff-id-mode').textContent = ffId;
+    showScreen('screen-mode');
+  } catch (e) {
+    console.error(e);
+    $('login-error').textContent = 'خطأ في الاتصال: ' + e.message;
+  }
+}
+
+// تسجيل دخول تلقائي
+window.addEventListener('load', async () => {
+  const saved = localStorage.getItem('ffId');
+  if (saved) {
+    $('ff-id-input').value = saved;
+    await handleLogin();
+  }
+});
+
+/* ================= Listener: قائمة جميع اللاعبين ================= */
+function setupPlayersListener() {
+  if (playersListenerRef) off(playersListenerRef);
+  playersListenerRef = ref(db, 'players');
+  onValue(playersListenerRef, (snap) => {
+    playersCache = snap.val() || {};
+    refreshPlayerViews();
+  });
+}
+
+/* ================= Listener: بياناتي أنا ================= */
+function setupPlayerListener() {
+  if (myPlayerListenerRef) off(myPlayerListenerRef);
+  myPlayerListenerRef = ref(db, `players/${state.ffId}`);
+  onValue(myPlayerListenerRef, async (snap) => {
+    const player = snap.val();
+    if (!player) return;
+
+    if (player.teamId && player.teamId !== state.teamId) {
+      // تمت إضافتي إلى فريق
+      const teamSnap = await get(ref(db, `teams/${player.teamId}`));
+      if (teamSnap.exists()) {
+        state.teamId = player.teamId;
+        state.mode = teamSnap.val().mode;
+        await cleanupPlayerRequests(state.ffId);
+        showScreen('screen-team');
+        loadTeam();
+      }
+    } else if (!player.teamId && state.teamId) {
+      // تمت إزالتي من الفريق
+      state.teamId = null;
+      cleanupTeamListeners();
+      showScreen('screen-mode');
+    }
+  });
+}
+
+/* ================= Listener: الطلبات الواردة ================= */
+function setupIncomingRequestsListener() {
+  if (incomingRequestsListenerRef) off(incomingRequestsListenerRef);
+  incomingRequestsListenerRef = ref(db, `requests/${state.ffId}`);
+  onValue(incomingRequestsListenerRef, (snap) => {
+    incomingRequestsCache = snap.val() || {};
+    renderIncomingRequests();
+  });
+}
+
+/* ================= Listener: الطلبات الصادرة ================= */
+function setupSentRequestsListener() {
+  if (sentRequestsListenerRef) off(sentRequestsListenerRef);
+  sentRequestsListenerRef = ref(db, `sentRequests/${state.ffId}`);
+  onValue(sentRequestsListenerRef, (snap) => {
+    sentRequestsCache = snap.val() || {};
+    refreshPlayerViews();
+  });
+}
+
+/* ================= Mode Selection ================= */
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const mode = btn.dataset.mode;
+    try {
+      await update(ref(db, `players/${state.ffId}`), { mode });
+      state.mode = mode;
+      $('current-mode-label').textContent = mode === 'BR' ? 'Battle Royale' : 'Clash Squad';
+      showScreen('screen-players');
+      renderPlayersScreen();
+    } catch (e) { console.error(e); }
+  });
+});
+
+$('btn-back-mode').addEventListener('click', () => {
+  showScreen('screen-mode');
+});
+
+/* ================= Rendering: قائمة اللاعبين (شاشة اللاعبين) ================= */
+function refreshPlayerViews() {
+  if ($('screen-players').classList.contains('active')) {
+    renderPlayersScreen();
+  }
+  if ($('modal-add-players').classList.contains('open')) {
+    renderModalPlayers();
+  }
+}
+
+function renderPlayersScreen() {
+  const container = $('players-list');
+  const myMode = state.mode;
+
+  const players = Object.entries(playersCache).filter(([id, p]) =>
+    id !== state.ffId && p && p.mode === myMode
+  );
+
+  if (players.length === 0) {
+    container.innerHTML = '<div class="empty-state">لا يوجد لاعبون آخرون في هذا الوضع حالياً</div>';
+    return;
+  }
+
+  players.sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
+
+  container.innerHTML = '';
+  players.forEach(([id, p]) => {
+    const row = document.createElement('div');
+    row.className = 'player-row';
+
+    const left = document.createElement('div');
+    left.innerHTML = `<div class="player-id">${escapeHtml(id)}</div>`;
+
+    if (p.teamId) {
+      const st = document.createElement('div');
+      st.className = 'player-status';
+      st.textContent = 'في فريق';
+      left.appendChild(st);
+    }
+    row.appendChild(left);
+
+    if (p.teamId) {
+      const badge = document.createElement('span');
+      badge.className = 'player-status';
+      badge.textContent = 'غير متاح';
+      row.appendChild(badge);
+    } else {
+      const alreadySent = Object.values(sentRequestsCache).some(
+        r => r && r.to === id && r.type === 'create'
+      );
+
+      const btn = document.createElement('button');
+      btn.className = 'btn-sm';
+      btn.textContent = alreadySent ? 'تم الإرسال' : 'تشكيل فريق';
+      btn.disabled = alreadySent;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = 'جاري الإرسال...';
+        try {
+          await sendCreateRequest(id);
+        } catch (e) {
+          console.error(e);
+          btn.disabled = false;
+          btn.textContent = 'تشكيل فريق';
+        }
+      };
+      row.appendChild(btn);
+    }
+
+    container.appendChild(row);
+  });
+}
+
+/* ================= Rendering: نافذة إضافة لاعبين ================= */
+function renderModalPlayers() {
+  const container = $('modal-players-list');
+
+  const candidates = Object.entries(playersCache).filter(([id, p]) =>
+    id !== state.ffId && p && p.mode === state.mode && !p.teamId
+  );
+
+  if (candidates.length === 0) {
+    container.innerHTML = '<div class="empty-state">لا يوجد لاعبون متاحون للإضافة</div>';
+    return;
+  }
+
+  container.innerHTML = '';
+  candidates.forEach(([id]) => {
+    const row = document.createElement('div');
+    row.className = 'player-row';
+
+    const left = document.createElement('div');
+    left.innerHTML = `<div class="player-id">${escapeHtml(id)}</div>`;
+    row.appendChild(left);
+
+    const alreadySent = Object.values(sentRequestsCache).some(
+      r => r && r.to === id && r.type === 'join' && r.teamId === state.teamId
+    );
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-sm';
+    btn.textContent = alreadySent ? 'تم الإرسال' : 'إضافة';
+    btn.disabled = alreadySent;
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.textContent = 'جاري الإرسال...';
+      try {
+        await sendJoinRequest(id, state.teamId);
+      } catch (e) {
+        console.error(e);
+        btn.disabled = false;
+        btn.textContent = 'إضافة';
+      }
+    };
+    row.appendChild(btn);
+    container.appendChild(row);
+  });
+}
+
+/* ================= إرسال الطلبات ================= */
+async function sendCreateRequest(targetId) {
+  const requestId = push(ref(db, `requests/${targetId}`)).key;
+  const updates = {};
+  updates[`requests/${targetId}/${requestId}`] = {
+    from: state.ffId,
+    to: targetId,
+    type: 'create',
+    mode: state.mode,
+    timestamp: Date.now()
+  };
+  updates[`sentRequests/${state.ffId}/${requestId}`] = {
+    to: targetId,
+    type: 'create',
+    timestamp: Date.now()
+  };
+  await update(ref(db), updates);
+}
+
+async function sendJoinRequest(targetId, teamId) {
+  const requestId = push(ref(db, `requests/${targetId}`)).key;
+  const updates = {};
+  updates[`requests/${targetId}/${requestId}`] = {
+    from: state.ffId,
+    to: targetId,
+    type: 'join',
+    teamId,
+    mode: state.mode,
+    timestamp: Date.now()
+  };
+  updates[`sentRequests/${state.ffId}/${requestId}`] = {
+    to: targetId,
+    type: 'join',
+    teamId,
+    timestamp: Date.now()
+  };
+  await update(ref(db), updates);
+}
+
+/* ================= عرض الطلبات الواردة ================= */
+function renderIncomingRequests() {
+  const containers = [$('requests-mode'), $('requests-players')];
+  const requests = Object.entries(incomingRequestsCache);
+
+  containers.forEach(container => {
+    if (!container) return;
+    container.innerHTML = '';
+
+    requests.forEach(([rid, req]) => {
+      if (!req) return;
+
+      const card = document.createElement('div');
+      card.className = 'request-card';
+
+      const textDiv = document.createElement('div');
+      textDiv.className = 'req-text';
+      if (req.type === 'create') {
+        textDiv.innerHTML = `طلب تشكيل فريق من <b>${escapeHtml(req.from)}</b>`;
+      } else if (req.type === 'join') {
+        textDiv.innerHTML = `طلب انضمام للفريق من <b>${escapeHtml(req.from)}</b>`;
+      }
+      card.appendChild(textDiv);
+
+      const actions = document.createElement('div');
+      actions.className = 'req-actions';
+
+      const acceptBtn = document.createElement('button');
+      acceptBtn.className = 'btn-accept';
+      acceptBtn.textContent = 'قبول';
+
+      const rejectBtn = document.createElement('button');
+      rejectBtn.className = 'btn-reject';
+      rejectBtn.textContent = 'رفض';
+
+      acceptBtn.onclick = async () => {
+        acceptBtn.disabled = true;
+        rejectBtn.disabled = true;
+        acceptBtn.textContent = '...';
+        try {
+          await acceptRequest(rid, req);
+        } catch (e) {
+          console.error(e);
+          acceptBtn.disabled = false;
+          rejectBtn.disabled = false;
+          acceptBtn.textContent = 'قبول';
+        }
+      };
+
+      rejectBtn.onclick = async () => {
+        acceptBtn.disabled = true;
+        rejectBtn.disabled = true;
+        try {
+          await removeRequest(rid, req);
+        } catch (e) {
+          console.error(e);
+          acceptBtn.disabled = false;
+          rejectBtn.disabled = false;
+        }
+      };
+
+      actions.appendChild(acceptBtn);
+      actions.appendChild(rejectBtn);
+      card.appendChild(actions);
+      container.appendChild(card);
+    });
+  });
+}
+
+/* ================= قبول الطلبات ================= */
+async function acceptRequest(requestId, request) {
+  const { from, to, type, teamId: reqTeamId, mode } = request;
+
+  if (type === 'create') {
+    // تحقق أن اللاعبين غير موجودين في فرق
+    const [fromSnap, toSnap] = await Promise.all([
+      get(ref(db, `players/${from}`)),
+      get(ref(db, `players/${to}`))
+    ]);
+    const fromP = fromSnap.val();
+    const toP = toSnap.val();
+
+    if (!fromP || !toP || fromP.teamId || toP.teamId) {
+      await removeRequest(requestId, request);
+      return;
+    }
+
+    // إنشاء فريق جديد
+    const newTeamRef = push(ref(db, 'teams'));
+    const newTeamId = newTeamRef.key;
+
+    const updates = {};
+    updates[`teams/${newTeamId}`] = {
+      mode,
+      members: { [from]: true, [to]: true },
+      createdAt: Date.now()
+    };
+    updates[`players/${from}/teamId`] = newTeamId;
+    updates[`players/${to}/teamId`] = newTeamId;
+    updates[`requests/${to}/${requestId}`] = null;
+    updates[`sentRequests/${from}/${requestId}`] = null;
+
+    await update(ref(db), updates);
+
+    await cleanupPlayerRequests(from);
+    await cleanupPlayerRequests(to);
+
+  } else if (type === 'join') {
+    // إضافة `to` إلى الفريق `reqTeamId`
+    const teamSnap = await get(ref(db, `teams/${reqTeamId}`));
+    if (!teamSnap.exists()) {
+      await removeRequest(requestId, request);
+      return;
+    }
+
+    // Transaction لضمان عدم تجاوز 4 لاعبين
+    const membersRef = ref(db, `teams/${reqTeamId}/members`);
+    const result = await runTransaction(membersRef, (members) => {
+      if (!members) members = {};
+      if (Object.keys(members).length >= 4) return; // إلغاء
+      if (members[to]) return members;
+      members[to] = true;
+      return members;
+    });
+
+    if (!result.committed) {
+      await removeRequest(requestId, request);
+      return;
+    }
+
+    await update(ref(db), {
+      [`players/${to}/teamId`]: reqTeamId,
+      [`requests/${to}/${requestId}`]: null,
+      [`sentRequests/${from}/${requestId}`]: null
+    });
+
+    await cleanupPlayerRequests(to);
+  }
+}
+
+/* ================= حذف طلب ================= */
+async function removeRequest(requestId, request) {
+  const updates = {};
+  if (request.to) updates[`requests/${request.to}/${requestId}`] = null;
+  if (request.from) updates[`sentRequests/${request.from}/${requestId}`] = null;
+  if (Object.keys(updates).length > 0) {
+    await update(ref(db), updates);
+  }
+}
+
+/* ================= تنظيف طلبات اللاعب عند دخول فريق ================= */
+async function cleanupPlayerRequests(ffId) {
+  try {
+    const [sentSnap, incomingSnap] = await Promise.all([
+      get(ref(db, `sentRequests/${ffId}`)),
+      get(ref(db, `requests/${ffId}`))
+    ]);
+    const sent = sentSnap.val() || {};
+    const incoming = incomingSnap.val() || {};
+
+    const updates = {};
+    for (const [rid, r] of Object.entries(sent)) {
+      if (r && r.to) updates[`requests/${r.to}/${rid}`] = null;
+      updates[`sentRequests/${ffId}/${rid}`] = null;
+    }
+    for (const [rid, r] of Object.entries(incoming)) {
+      if (r && r.from) updates[`sentRequests/${r.from}/${rid}`] = null;
+      updates[`requests/${ffId}/${rid}`] = null;
+    }
+    if (Object.keys(updates).length > 0) {
+      await update(ref(db), updates);
+    }
+  } catch (e) { console.error('cleanup error:', e); }
+}
+
+/* ================= تحميل الفريق ================= */
+function loadTeam() {
+  cleanupTeamListeners();
+
+  teamListenerRef = ref(db, `teams/${state.teamId}`);
+  onValue(teamListenerRef, (snap) => {
+    const team = snap.val();
+    if (!team || !team.members || !team.members[state.ffId]) {
+      const r = teamListenerRef;
+      teamListenerRef = null;
+      off(r);
+      handleTeamLost();
+      return;
+    }
+    state.mode = team.mode;
+    renderTeamMembers(team.members);
+  });
+
+  messagesListenerRef = ref(db, `messages/${state.teamId}`);
+  onValue(messagesListenerRef, (snap) => {
+    renderMessages(snap.val() || {});
+  });
+}
+
+function cleanupTeamListeners() {
+  if (teamListenerRef) { off(teamListenerRef); teamListenerRef = null; }
+  if (messagesListenerRef) { off(messagesListenerRef); messagesListenerRef = null; }
+}
+
+async function handleTeamLost() {
+  if (state.ffId && state.teamId) {
+    try { await update(ref(db, `players/${state.ffId}`), { teamId: null }); } catch (e) {}
+  }
+  state.teamId = null;
+  cleanupTeamListeners();
+  showScreen('screen-mode');
+}
+
+/* ================= عرض أعضاء الفريق ================= */
+function renderTeamMembers(members) {
+  const container = $('team-members');
+  const memberIds = Object.keys(members || {});
+  container.innerHTML = '';
+
+  memberIds.forEach(id => {
+    const chip = document.createElement('div');
+    chip.className = 'member-chip';
+    chip.textContent = id + (id === state.ffId ? ' (أنت)' : '');
+    container.appendChild(chip);
+  });
+
+  const addBtn = $('btn-add-players');
+  addBtn.style.display = memberIds.length >= 4 ? 'none' : '';
+}
+
+/* ================= عرض الرسائل ================= */
+function renderMessages(messages) {
+  const container = $('messages');
+  const entries = Object.entries(messages).map(([k, v]) => ({ id: k, ...v }));
+  entries.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+  container.innerHTML = '';
+  entries.forEach(m => {
+    const div = document.createElement('div');
+    const isMine = m.from === state.ffId;
+    div.className = 'message ' + (isMine ? 'mine' : 'theirs');
+    div.innerHTML = `<span class="msg-from">${escapeHtml(m.from)}</span>${escapeHtml(m.text)}`;
+    container.appendChild(div);
+  });
+  container.scrollTop = container.scrollHeight;
+}
+
+/* ================= إرسال رسالة ================= */
+async function sendMessage() {
+  const input = $('message-input');
+  const text = input.value.trim();
+  if (!text || !state.teamId) return;
+  input.value = '';
+  try {
+    const msgRef = push(ref(db, `messages/${state.teamId}`));
+    await set(msgRef, {
+      from: state.ffId,
+      text,
+      timestamp: Date.now()
+    });
+  } catch (e) {
+    console.error(e);
+    input.value = text;
+  }
+}
+
+$('btn-send').addEventListener('click', sendMessage);
+$('message-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendMessage();
+});
+
+/* ================= Modal: إضافة لاعبين ================= */
+$('btn-add-players').addEventListener('click', () => {
+  $('modal-add-players').classList.add('open');
+  renderModalPlayers();
+});
+$('btn-close-modal').addEventListener('click', () => {
+  $('modal-add-players').classList.remove('open');
+});
+$('modal-add-players').addEventListener('click', (e) => {
+  if (e.target === $('modal-add-players')) {
+    $('modal-add-players').classList.remove('open');
+  }
+});
+
+/* ================= Logout ================= */
+function logout() {
+  localStorage.removeItem('ffId');
+  if (playersListenerRef) { off(playersListenerRef); playersListenerRef = null; }
+  if (sentRequestsListenerRef) { off(sentRequestsListenerRef); sentRequestsListenerRef = null; }
+  if (incomingRequestsListenerRef) { off(incomingRequestsListenerRef); incomingRequestsListenerRef = null; }
+  if (myPlayerListenerRef) { off(myPlayerListenerRef); myPlayerListenerRef = null; }
+  cleanupTeamListeners();
+
+  state.ffId = null;
+  state.mode = null;
+  state.teamId = null;
+  playersCache = {};
+  sentRequestsCache = {};
+  incomingRequestsCache = {};
+
+  $('ff-id-input').value = '';
+  $('login-error').textContent = '';
+  showScreen('screen-login');
+}
+
+$('btn-logout-mode').addEventListener('click', logout);
+$('btn-logout-team').addEventListener('click', logout);
+
+</script>
+</body>
+</html>
