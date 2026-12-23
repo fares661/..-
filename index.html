@@ -319,7 +319,8 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
-  getDatabase, ref, set, get, push, update, onValue, off, runTransaction
+  getDatabase, ref, set, get, push, update, onValue, off, runTransaction,
+  onDisconnect, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 /* ================= Firebase Config ================= */
@@ -370,62 +371,168 @@ function showScreen(id) {
   $(id).classList.add('active');
 }
 
+/* ================= الحضور (المتصلين) ================= */
+const HEARTBEAT_MS = 20000;
+const STALE_MS = 90000;
+let serverOffset = 0;
+let connectedUnsub = null;
+let heartbeatTimer = null;
+let teamDisconnect = null;
+
+onValue(ref(db, '.info/serverTimeOffset'), s => { serverOffset = s.val() || 0; });
+
+const nameOf = (id) => playersCache[id]?.name || (id === state.ffId && state.name) || id;
+const isOnline = (p) => !!p && p.online === true &&
+  Date.now() + serverOffset - (p.lastSeen || 0) < STALE_MS;
+
+function beat() {
+  if (!state.ffId) return;
+  update(ref(db, `players/${state.ffId}`), {
+    ffId: state.ffId, name: state.name, online: true, lastSeen: serverTimestamp()
+  }).catch(console.error);
+}
+
+function startPresence() {
+  stopPresence();
+  const playerRef = ref(db, `players/${state.ffId}`);
+  connectedUnsub = onValue(ref(db, '.info/connected'), async (snap) => {
+    if (snap.val() !== true) return;
+    // السيرفر ينفذ ده تلقائياً لو الصفحة اتقفلت أو النت قطع
+    await onDisconnect(playerRef).update({
+      online: false, teamId: null, mode: null, lastSeen: serverTimestamp()
+    });
+    beat();
+    if (state.mode && $('screen-players').classList.contains('active')) {
+      update(playerRef, { mode: state.mode }).catch(console.error);
+    }
+  });
+  heartbeatTimer = setInterval(() => { beat(); refreshPlayerViews(); }, HEARTBEAT_MS);
+}
+
+function stopPresence() {
+  if (connectedUnsub) { connectedUnsub(); connectedUnsub = null; }
+  clearInterval(heartbeatTimer);
+}
+
+// الخروج من أي غرفة وإلغاء الطلبات المعلقة
+async function leaveRoom(ffId) {
+  if (teamDisconnect) { await teamDisconnect.cancel(); teamDisconnect = null; }
+  const snap = await get(ref(db, `players/${ffId}/teamId`));
+  const teamId = snap.val();
+  if (teamId) {
+    await update(ref(db), {
+      [`teams/${teamId}/members/${ffId}`]: null,
+      [`players/${ffId}/teamId`]: null
+    });
+  }
+  await cleanupPlayerRequests(ffId);
+}
+
 /* ================= Login ================= */
 $('btn-login').addEventListener('click', handleLogin);
 $('ff-id-input').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
 
+let loggingIn = false;
+
 async function handleLogin() {
-  const input = $('ff-id-input');
-  const ffId = input.value.trim();
-  $('login-error').textContent = '';
+  if (loggingIn) return;
+  const ffId = $('ff-id-input').value.trim();
+  const msg = $('login-error');
+  msg.textContent = '';
 
-  if (!ffId) { $('login-error').textContent = 'الرجاء إدخال الـ ID'; return; }
-  if (!/^[a-zA-Z0-9]{4,20}$/.test(ffId)) {
-    $('login-error').textContent = 'ID غير صحيح (4-20 حرف/رقم فقط)';
-    return;
-  }
+  if (!ffId) { msg.textContent = 'الرجاء إدخال الـ ID'; return; }
+  if (!/^\d{5,15}$/.test(ffId)) { msg.textContent = SEARCH_ERRORS.invalid_id; return; }
 
+  loggingIn = true;
+  $('btn-login').disabled = true;
   try {
-    const playerRef = ref(db, `players/${ffId}`);
-    const snap = await get(playerRef);
-
-    if (!snap.exists()) {
-      await set(playerRef, { ffId, createdAt: Date.now() });
+    // الاسم المحفوظ من دخول سابق يوفر حصة الـ API
+    let name = localStorage.getItem('ffName:' + ffId);
+    if (!name) {
+      if (!navigator.onLine) { msg.textContent = 'لا يوجد اتصال بالإنترنت'; return; }
+      msg.textContent = 'جاري البحث عن اللاعب...';
+      const result = await lookupPlayer(ffId);
+      if (!result.name) { msg.textContent = SEARCH_ERRORS[result.code]; return; }
+      name = result.name;
+      localStorage.setItem('ffName:' + ffId, name);
     }
 
+    await leaveRoom(ffId); // كل دخول يبدأ من غير غرفة قديمة
+
     state.ffId = ffId;
+    state.name = name;
+    state.mode = null;
+    state.teamId = null;
     localStorage.setItem('ffId', ffId);
+    await update(ref(db, `players/${ffId}`), {
+      ffId, name, mode: null, online: true, lastSeen: serverTimestamp(), createdAt: Date.now()
+    });
 
-    // إذا كان اللاعب في فريق، تحقق من وجود الفريق
-    const playerSnap = await get(playerRef);
-    const player = playerSnap.val();
-
+    startPresence();
     setupPlayersListener();
     setupPlayerListener();
     setupIncomingRequestsListener();
     setupSentRequestsListener();
 
-    if (player.teamId) {
-      const teamSnap = await get(ref(db, `teams/${player.teamId}`));
-      if (teamSnap.exists() && teamSnap.val().members && teamSnap.val().members[ffId]) {
-        state.teamId = player.teamId;
-        state.mode = teamSnap.val().mode;
-        showScreen('screen-team');
-        loadTeam();
-        return;
-      } else {
-        // الفريق غير موجود -> نظّف
-        await update(playerRef, { teamId: null });
-      }
-    }
-
-    // غير موجود في فريق -> شاشة اختيار الوضع
-    $('my-ff-id-mode').textContent = ffId;
+    msg.textContent = '';
+    $('my-ff-id-mode').textContent = `${name} (${ffId})`;
     showScreen('screen-mode');
   } catch (e) {
     console.error(e);
-    $('login-error').textContent = 'خطأ في الاتصال: ' + e.message;
+    msg.textContent = 'خطأ في الاتصال: ' + e.message;
+  } finally {
+    loggingIn = false;
+    $('btn-login').disabled = false;
   }
+}
+
+/* ================= البحث عن لاعب Free Fire ================= */
+// ⚠️ المفتاح هنا ظاهر لأي زائر للموقع
+const RAPIDAPI_KEY = '3b9a72eb4emsh96736186d14a980p14a4cejsnd749d084b6fc';
+const RAPIDAPI_HOST = 'id-game-checker.p.rapidapi.com';
+const ENDPOINTS = [
+  'ff-global', 'ff-bangladesh', 'free-fire', 'ff-india', 'ff-indonesia', 'ff-thailand',
+  'ff-brazil', 'ff-pakistan', 'ff-egypt', 'ff-saudi', 'ff-middle-east'
+];
+
+const SEARCH_ERRORS = {
+  not_found: 'هذا الـ ID غير موجود',
+  invalid_id: 'الـ ID يجب أن يكون أرقاماً فقط (5-15 رقم)',
+  quota: 'انتهت حصة البحث حالياً، حاول لاحقاً',
+  unavailable: 'خدمة البحث لا تستجيب، حاول مرة أخرى',
+  config: 'خدمة البحث غير مضبوطة بشكل صحيح'
+};
+
+// يجرب السيرفرات بالترتيب ويرجع { name, region } أو { code }
+async function lookupPlayer(uid) {
+  let failed = false; // هل تعذر الاتصال بأي سيرفر؟
+
+  // نفس طريقة checkFreeFireId في GREEN444
+  for (const endpoint of ENDPOINTS) {
+    const url = `https://${RAPIDAPI_HOST}/${endpoint}/${uid}`;
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-rapidapi-host': RAPIDAPI_HOST,
+          'x-rapidapi-key': RAPIDAPI_KEY
+        }
+      });
+      if (response.status === 401 || response.status === 403) return { code: 'config' };
+      if (response.status === 429) return { code: 'quota' };
+
+      const data = await response.json();
+      if (data.error === false && data.status === 200 && data.msg === 'id_found') {
+        const name = data.data.username || data.data.nickname;
+        if (name) return { name, region: data.data.region || null };
+      }
+    } catch (error) {
+      console.log(`فشل ${endpoint}: ${error.name} - ${error.message}`);
+      failed = true;
+    }
+  }
+  return { code: failed ? 'unavailable' : 'not_found' };
 }
 
 // تسجيل دخول تلقائي
@@ -514,6 +621,7 @@ $('btn-back-mode').addEventListener('click', () => {
 
 /* ================= Rendering: قائمة اللاعبين (شاشة اللاعبين) ================= */
 function refreshPlayerViews() {
+  renderIncomingRequests();
   if ($('screen-players').classList.contains('active')) {
     renderPlayersScreen();
   }
@@ -527,7 +635,7 @@ function renderPlayersScreen() {
   const myMode = state.mode;
 
   const players = Object.entries(playersCache).filter(([id, p]) =>
-    id !== state.ffId && p && p.mode === myMode
+    id !== state.ffId && isOnline(p) && p.mode === myMode
   );
 
   if (players.length === 0) {
@@ -543,7 +651,7 @@ function renderPlayersScreen() {
     row.className = 'player-row';
 
     const left = document.createElement('div');
-    left.innerHTML = `<div class="player-id">${escapeHtml(id)}</div>`;
+    left.innerHTML = `<div class="player-id">${escapeHtml(nameOf(id))}</div><div class="player-status">ID: ${escapeHtml(id)}</div>`;
 
     if (p.teamId) {
       const st = document.createElement('div');
@@ -590,7 +698,7 @@ function renderModalPlayers() {
   const container = $('modal-players-list');
 
   const candidates = Object.entries(playersCache).filter(([id, p]) =>
-    id !== state.ffId && p && p.mode === state.mode && !p.teamId
+    id !== state.ffId && isOnline(p) && p.mode === state.mode && !p.teamId
   );
 
   if (candidates.length === 0) {
@@ -604,7 +712,7 @@ function renderModalPlayers() {
     row.className = 'player-row';
 
     const left = document.createElement('div');
-    left.innerHTML = `<div class="player-id">${escapeHtml(id)}</div>`;
+    left.innerHTML = `<div class="player-id">${escapeHtml(nameOf(id))}</div><div class="player-status">ID: ${escapeHtml(id)}</div>`;
     row.appendChild(left);
 
     const alreadySent = Object.values(sentRequestsCache).some(
@@ -673,7 +781,8 @@ async function sendJoinRequest(targetId, teamId) {
 /* ================= عرض الطلبات الواردة ================= */
 function renderIncomingRequests() {
   const containers = [$('requests-mode'), $('requests-players')];
-  const requests = Object.entries(incomingRequestsCache);
+  const requests = Object.entries(incomingRequestsCache)
+    .filter(([, r]) => r && isOnline(playersCache[r.from]));
 
   containers.forEach(container => {
     if (!container) return;
@@ -688,9 +797,9 @@ function renderIncomingRequests() {
       const textDiv = document.createElement('div');
       textDiv.className = 'req-text';
       if (req.type === 'create') {
-        textDiv.innerHTML = `طلب تشكيل فريق من <b>${escapeHtml(req.from)}</b>`;
+        textDiv.innerHTML = `طلب تشكيل فريق من <b>${escapeHtml(nameOf(req.from))}</b>`;
       } else if (req.type === 'join') {
-        textDiv.innerHTML = `طلب انضمام للفريق من <b>${escapeHtml(req.from)}</b>`;
+        textDiv.innerHTML = `طلب انضمام للفريق من <b>${escapeHtml(nameOf(req.from))}</b>`;
       }
       card.appendChild(textDiv);
 
@@ -752,7 +861,7 @@ async function acceptRequest(requestId, request) {
     const fromP = fromSnap.val();
     const toP = toSnap.val();
 
-    if (!fromP || !toP || fromP.teamId || toP.teamId) {
+    if (!isOnline(fromP) || !isOnline(toP) || fromP.teamId || toP.teamId) {
       await removeRequest(requestId, request);
       return;
     }
@@ -780,7 +889,7 @@ async function acceptRequest(requestId, request) {
   } else if (type === 'join') {
     // إضافة `to` إلى الفريق `reqTeamId`
     const teamSnap = await get(ref(db, `teams/${reqTeamId}`));
-    if (!teamSnap.exists()) {
+    if (!teamSnap.val()?.members?.[from]) {
       await removeRequest(requestId, request);
       return;
     }
@@ -849,6 +958,9 @@ async function cleanupPlayerRequests(ffId) {
 function loadTeam() {
   cleanupTeamListeners();
 
+  teamDisconnect = onDisconnect(ref(db, `teams/${state.teamId}/members/${state.ffId}`));
+  teamDisconnect.remove().catch(console.error);
+
   teamListenerRef = ref(db, `teams/${state.teamId}`);
   onValue(teamListenerRef, (snap) => {
     const team = snap.val();
@@ -892,7 +1004,7 @@ function renderTeamMembers(members) {
   memberIds.forEach(id => {
     const chip = document.createElement('div');
     chip.className = 'member-chip';
-    chip.textContent = id + (id === state.ffId ? ' (أنت)' : '');
+    chip.textContent = nameOf(id) + (id === state.ffId ? ' (أنت)' : '');
     container.appendChild(chip);
   });
 
@@ -911,7 +1023,7 @@ function renderMessages(messages) {
     const div = document.createElement('div');
     const isMine = m.from === state.ffId;
     div.className = 'message ' + (isMine ? 'mine' : 'theirs');
-    div.innerHTML = `<span class="msg-from">${escapeHtml(m.from)}</span>${escapeHtml(m.text)}`;
+    div.innerHTML = `<span class="msg-from">${escapeHtml(nameOf(m.from))}</span>${escapeHtml(m.text)}`;
     container.appendChild(div);
   });
   container.scrollTop = container.scrollHeight;
@@ -956,7 +1068,9 @@ $('modal-add-players').addEventListener('click', (e) => {
 });
 
 /* ================= Logout ================= */
-function logout() {
+async function logout() {
+  const ffId = state.ffId;
+  stopPresence();
   localStorage.removeItem('ffId');
   if (playersListenerRef) { off(playersListenerRef); playersListenerRef = null; }
   if (sentRequestsListenerRef) { off(sentRequestsListenerRef); sentRequestsListenerRef = null; }
@@ -965,6 +1079,7 @@ function logout() {
   cleanupTeamListeners();
 
   state.ffId = null;
+  state.name = null;
   state.mode = null;
   state.teamId = null;
   playersCache = {};
@@ -974,6 +1089,13 @@ function logout() {
   $('ff-id-input').value = '';
   $('login-error').textContent = '';
   showScreen('screen-login');
+
+  if (!ffId) return;
+  try {
+    await leaveRoom(ffId);
+    await onDisconnect(ref(db, `players/${ffId}`)).cancel();
+    await update(ref(db, `players/${ffId}`), { online: false, mode: null, teamId: null });
+  } catch (e) { console.error(e); }
 }
 
 $('btn-logout-mode').addEventListener('click', logout);
